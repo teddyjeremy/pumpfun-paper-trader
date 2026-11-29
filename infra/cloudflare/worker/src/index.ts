@@ -83,7 +83,7 @@ import {
 import { deriveNonSigningVirtualTraderIdentity } from "../../../../src/ingestion/virtual-trader-identity.js";
 import { getFreshExecutableQuoteCostPct } from "../../../../src/ingestion/executable-quote-eligibility.js";
 import { parseReviewedVolumeThresholds } from "../../../../src/strategy/reviewed-volume-thresholds.js";
-import { evaluateTradingReadiness } from "../../../../src/paper/trading-readiness.js";
+import { evaluateTradingReadiness, isPaperWorkerPaused } from "../../../../src/paper/trading-readiness.js";
 import {
   executePaperExit
 } from "../../../../src/paper/exit-lifecycle.js";
@@ -253,7 +253,7 @@ export class PumpFunCoordinator extends DurableObject<Env> {
   }
 
   private get storagePaused(): boolean {
-    return this.env.PAPER_WORKER_PAUSED === "true";
+    return isPaperWorkerPaused(this.env.PAPER_WORKER_PAUSED);
   }
 
   private get historicalBackfillEnabled(): boolean {
@@ -3743,7 +3743,7 @@ export default {
     const url = new URL(request.url);
     const coordinator = env.COORDINATOR.get(env.COORDINATOR.idFromName("primary"));
 
-    if (env.PAPER_WORKER_PAUSED === "true") {
+    if (isPaperWorkerPaused(env.PAPER_WORKER_PAUSED)) {
       const reason = "Worker paused: Durable Objects daily rows_written free-tier quota was exhausted. Resume only after quota reset and write-volume fixes.";
       if (url.pathname === "/health" && request.method === "GET") {
         return Response.json({
@@ -3978,7 +3978,7 @@ export default {
     env: Env,
     context: ExecutionContext
   ): Promise<void> {
-    if (env.PAPER_WORKER_PAUSED === "true") return;
+    if (isPaperWorkerPaused(env.PAPER_WORKER_PAUSED)) return;
     const coordinator = env.COORDINATOR.get(env.COORDINATOR.idFromName("primary"));
     context.waitUntil((async () => {
       await coordinator.ensureRunning();
