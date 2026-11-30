@@ -226,7 +226,7 @@ describe("historical strategy replay", () => {
       const positive = index % 2 === 0;
       const launchBlockTime = index;
       return {
-        mint, launchBlockTime, horizonSeconds: 600, decodeComplete: true,
+        mint: "calibration-" + index, launchBlockTime, horizonSeconds: 600, decodeComplete: true,
         decodeReason: null, verifiedTransactionCount: 10, verifiedTradeCount: 10,
         snapshots: [], firstSetup: {
           pullbackVolumeVsImpulsePct: positive ? 10 : 80,
@@ -257,7 +257,7 @@ describe("historical strategy replay", () => {
 
   it("excludes labelled-looking rows whose full replay lifecycle is incomplete", () => {
     const replays = Array.from({ length: 60 }, (_, index) => ({
-      mint, launchBlockTime: index, horizonSeconds: 600, decodeComplete: true,
+      mint: "incomplete-" + index, launchBlockTime: index, horizonSeconds: 600, decodeComplete: true,
       decodeReason: null, verifiedTransactionCount: 10, verifiedTradeCount: 10,
       snapshots: [], firstSetup: {
         pullbackVolumeVsImpulsePct: 10,
@@ -284,7 +284,7 @@ describe("historical strategy replay", () => {
       const holdout = index >= 42;
       const launchBlockTime = index;
       return {
-        mint, launchBlockTime, horizonSeconds: 600, decodeComplete: true,
+        mint: "calibration-" + index, launchBlockTime, horizonSeconds: 600, decodeComplete: true,
         decodeReason: null, verifiedTransactionCount: 10, verifiedTradeCount: 10,
         snapshots: [], firstSetup: {
           pullbackVolumeVsImpulsePct: positive ? 10 : 80,
@@ -305,15 +305,15 @@ describe("historical strategy replay", () => {
     expect(calibrateVolumeThresholds(replays).recommended).toBeNull();
   });
 
-  it("refuses to recommend volume thresholds from a small sample", () => {
-    const replay = replayHistoricalCoin({
-      mint, transactions: [verifiedTransaction()], launchBlockTime: 0,
+  it("refuses to recommend volume thresholds from a small sample of unique launches", () => {
+    const replays = Array.from({ length: 4 }, (_, index) => replayHistoricalCoin({
+      mint: "small-sample-" + index, transactions: [verifiedTransaction()], launchBlockTime: index,
       decodeComplete: true
     }, {
       solUsdPriceUsd: 100,
       label: { minFavorableExcursionPct: 20, maxAdverseExcursionPct: 15, roundTripCostPct: 4 }
-    });
-    const calibration = calibrateVolumeThresholds([replay, replay, replay, replay]);
+    }));
+    const calibration = calibrateVolumeThresholds(replays);
     expect(calibration.status).toBe("INSUFFICIENT_SAMPLE");
     expect(calibration.recommended).toBeNull();
   });
@@ -357,6 +357,33 @@ describe("historical strategy replay", () => {
     const { training, holdout } = splitChronologicalCalibrationCoins(coins);
     expect(training).toHaveLength(0);
     expect(holdout).toHaveLength(4);
+  });
+
+  it("rejects duplicate mints so one launch cannot leak across training and holdout", () => {
+    expect(() => splitChronologicalCalibrationCoins([
+      { mint: "same-launch", launchBlockTime: 100 },
+      { mint: "same-launch", launchBlockTime: 200 }
+    ])).toThrow(/Duplicate mint/);
+    expect(() => splitChronologicalCalibrationCoins([
+      { mint: "same-launch", launchBlockTime: 100 },
+      { mint: " same-launch ", launchBlockTime: 200 }
+    ])).toThrow(/Duplicate mint/);
+  });
+
+  it("rejects invalid launch timestamps before sorting calibration partitions", () => {
+    for (const launchBlockTime of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => splitChronologicalCalibrationCoins([
+        { mint: "valid", launchBlockTime: 10 },
+        { mint: "invalid", launchBlockTime }
+      ])).toThrow(/non-negative integer launch timestamp/);
+    }
+  });
+
+  it("rejects missing mint identities in calibration input", () => {
+    expect(() => splitChronologicalCalibrationCoins([
+      { mint: "valid", launchBlockTime: 10 },
+      { mint: "   ", launchBlockTime: 20 }
+    ])).toThrow(/non-empty mint identity/);
   });
 
   it("rejects invalid chronological training fractions", () => {
