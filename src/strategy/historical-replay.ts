@@ -555,12 +555,26 @@ function scoreThreshold(
  * Coins launched in the same second stay in the same partition so a batch
  * cannot leak across the training/holdout boundary.
  */
-export function splitChronologicalCalibrationCoins<T extends { launchBlockTime: number }>(
+export function splitChronologicalCalibrationCoins<T extends { mint: string; launchBlockTime: number }>(
   coins: readonly T[],
   trainingFraction = 0.7
 ): { training: T[]; holdout: T[] } {
   if (!Number.isFinite(trainingFraction) || trainingFraction <= 0 || trainingFraction >= 1) {
     throw new Error("Training fraction must be greater than 0 and less than 1.");
+  }
+  const seenMints = new Set<string>();
+  for (const coin of coins) {
+    if (!coin || typeof coin.mint !== "string" || !coin.mint.trim()) {
+      throw new Error("Every chronological calibration coin must have a non-empty mint identity.");
+    }
+    const mint = coin.mint.trim();
+    if (seenMints.has(mint)) {
+      throw new Error("Duplicate mint in chronological calibration input; one launch must belong to only one partition.");
+    }
+    seenMints.add(mint);
+    if (!Number.isSafeInteger(coin.launchBlockTime) || coin.launchBlockTime < 0) {
+      throw new Error("Every chronological calibration coin must have a non-negative integer launch timestamp.");
+    }
   }
   const ordered = coins.map((coin, index) => ({ coin, index }))
     .sort((a, b) => a.coin.launchBlockTime - b.coin.launchBlockTime || a.index - b.index);
