@@ -6,6 +6,15 @@ import { calibrateVolumeThresholds, classifyHistoricalWalletClusterRisk, splitCh
 const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const quoteMint = "So11111111111111111111111111111111111111112";
 const key = "11111111111111111111111111111111";
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function uniqueMint(index: number): string {
+  if (!Number.isSafeInteger(index) || index < 0 || index >= BASE58_ALPHABET.length ** 2) {
+    throw new Error("Synthetic mint index is outside the supported test range.");
+  }
+  return key.slice(0, -2) +
+    BASE58_ALPHABET[Math.floor(index / BASE58_ALPHABET.length)]! +
+    BASE58_ALPHABET[index % BASE58_ALPHABET.length]!;
+}
 
 function createEvent(): PumpCreateEvent {
   return {
@@ -226,7 +235,7 @@ describe("historical strategy replay", () => {
       const positive = index % 2 === 0;
       const launchBlockTime = index;
       return {
-        mint: "calibration-" + index, launchBlockTime, horizonSeconds: 600, decodeComplete: true,
+        mint: uniqueMint(index), launchBlockTime, horizonSeconds: 600, decodeComplete: true,
         decodeReason: null, verifiedTransactionCount: 10, verifiedTradeCount: 10,
         snapshots: [], firstSetup: {
           pullbackVolumeVsImpulsePct: positive ? 10 : 80,
@@ -257,7 +266,7 @@ describe("historical strategy replay", () => {
 
   it("excludes labelled-looking rows whose full replay lifecycle is incomplete", () => {
     const replays = Array.from({ length: 60 }, (_, index) => ({
-      mint: "incomplete-" + index, launchBlockTime: index, horizonSeconds: 600, decodeComplete: true,
+      mint: uniqueMint(index + 60), launchBlockTime: index, horizonSeconds: 600, decodeComplete: true,
       decodeReason: null, verifiedTransactionCount: 10, verifiedTradeCount: 10,
       snapshots: [], firstSetup: {
         pullbackVolumeVsImpulsePct: 10,
@@ -284,7 +293,7 @@ describe("historical strategy replay", () => {
       const holdout = index >= 42;
       const launchBlockTime = index;
       return {
-        mint: "calibration-" + index, launchBlockTime, horizonSeconds: 600, decodeComplete: true,
+        mint: uniqueMint(index), launchBlockTime, horizonSeconds: 600, decodeComplete: true,
         decodeReason: null, verifiedTransactionCount: 10, verifiedTradeCount: 10,
         snapshots: [], firstSetup: {
           pullbackVolumeVsImpulsePct: positive ? 10 : 80,
@@ -307,7 +316,7 @@ describe("historical strategy replay", () => {
 
   it("refuses to recommend volume thresholds from a small sample of unique launches", () => {
     const replays = Array.from({ length: 4 }, (_, index) => replayHistoricalCoin({
-      mint: "small-sample-" + index, transactions: [verifiedTransaction()], launchBlockTime: index,
+      mint: uniqueMint(index + 180), transactions: [verifiedTransaction()], launchBlockTime: index,
       decodeComplete: true
     }, {
       solUsdPriceUsd: 100,
