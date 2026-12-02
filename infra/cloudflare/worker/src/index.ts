@@ -62,6 +62,7 @@ import { fetchHeliusGapAddressHistory, type HeliusGapHistoryResume } from "../..
 import { enqueueHistoricalBackfillSignatures } from "../../../../src/ingestion/helius-backfill-queue.js";
 import { evaluateCreatorSellRisk } from "../../../../src/ingestion/creator-risk.js";
 import { classifyWalletClusterRiskWithCoverage, evaluateWalletClusterRisk, type WalletHoldingEvidence, type WalletLinkEvidence } from "../../../../src/ingestion/wallet-cluster-risk.js";
+import { assessWalletClusterEvidenceCoverage, HOLDER_CENSUS_EVIDENCE_MAX_AGE_MS, WALLET_TRANSACTION_HISTORY_EVIDENCE_MAX_AGE_MS } from "../../../../src/ingestion/wallet-cluster-evidence-coverage.js";
 import { collectCompleteWalletFundingEvidence, type CompleteWalletFundingEvidenceResult } from "../../../../src/ingestion/complete-wallet-history.js";
 import { collectCompleteWalletTransactionHistory, type CompleteWalletTransactionHistoryResult } from "../../../../src/ingestion/complete-wallet-transaction-history.js";
 import { normalizeFullWalletHistoryMaxPages, selectFullWalletHistoryScope } from "../../../../src/ingestion/full-wallet-history-budget.js";
@@ -2311,13 +2312,13 @@ export class PumpFunCoordinator extends DurableObject<Env> {
       const walletSetChanged = currentWalletSet.length !== previouslyRequestedWallets.length ||
         currentWalletSet.some((wallet, index) => wallet !== previouslyRequestedWallets[index]);
       const holderNeedsRefresh = !holder || !Number.isFinite(holderObservedAt) ||
-        holderObservedAt > now || now - holderObservedAt >= 120_000 ||
+        holderObservedAt > now || now - holderObservedAt >= HOLDER_CENSUS_EVIDENCE_MAX_AGE_MS ||
         (holder.status !== "OBSERVED" && now - lastAttempt >= 60_000);
       // Parsed full SOL-transfer history costs more than ordinary RPC. Refresh
       // it every ten minutes or when the observed wallet set changes, not every
       // two-minute holder refresh. Incomplete results remain WATCH in between.
       const walletLinksNeedRefresh = !walletLinks || !Number.isFinite(walletLinksObservedAt) ||
-        walletLinksObservedAt > now || now - walletLinksObservedAt >= 600_000 || walletSetChanged;
+        walletLinksObservedAt > now || now - walletLinksObservedAt >= WALLET_TRANSACTION_HISTORY_EVIDENCE_MAX_AGE_MS || walletSetChanged;
 
       let evidenceType: "HOLDER_CONCENTRATION" | "WALLET_CLUSTER";
       if (holderNeedsRefresh) {
@@ -2461,18 +2462,27 @@ export class PumpFunCoordinator extends DurableObject<Env> {
         holdings: this.walletHoldingsByMint[mint] ?? []
       });
       const holder = this.holderRiskSnapshots[mint] ?? null;
-      const walletHistoryComplete = snapshot?.coverage === "FULL_WALLET_HISTORY" &&
-        snapshot.dataComplete && snapshot.walletSetComplete;
-      const holderCensusComplete = holder?.status === "OBSERVED" &&
-        holder.snapshot.dataComplete === true &&
-        holder.snapshot.coverage === "FULL_TOKEN_ACCOUNT_CENSUS_STABLE";
+      const currentWallets = [...new Set([
+        ...(launch?.creator ? [launch.creator] : []),
+        ...candidateTransactions.flatMap(transaction => transaction.tradeEvents
+          .filter(trade => trade.mint === mint && trade.quoteAmount > 0n)
+          .map(trade => trade.user))
+      ])].sort();
+      const coverageAssessment = assessWalletClusterEvidenceCoverage({
+        mint,
+        walletSnapshot: snapshot ?? null,
+        holderSnapshot: holder,
+        currentWallets,
+        nowMs: Date.now()
+      });
       const status = classifyWalletClusterRiskWithCoverage({
         risk: evaluatedRisk,
-        fullWalletTransactionHistoryComplete: walletHistoryComplete,
-        fullHolderCensusComplete: holderCensusComplete
+        fullWalletTransactionHistoryComplete: coverageAssessment.walletHistoryComplete,
+        fullHolderCensusComplete: coverageAssessment.holderCensusComplete
       });
       return {
         ...evaluatedRisk, status,
+        coverageAssessment,
         collection: snapshot ?? null,
         holderConcentration: holder
       };
