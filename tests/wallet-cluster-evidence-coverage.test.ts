@@ -74,6 +74,14 @@ describe("wallet-cluster clearance evidence freshness", () => {
     }
   });
 
+  it("rejects a present outer holder mint that disagrees with the requested mint", () => {
+    const result = assess({ holderSnapshot: holderSnapshot({
+      mint: "11111111111111111111111111111111"
+    }) });
+    expect(result.holderCensusComplete).toBe(false);
+    expect(result.blockers).toContain("HOLDER_CENSUS_NOT_COMPLETE");
+  });
+
   it("does not reuse stale, future-dated or malformed holder-census observations", () => {
     for (const observedAt of [
       new Date(nowMs - HOLDER_CENSUS_EVIDENCE_MAX_AGE_MS).toISOString(),
