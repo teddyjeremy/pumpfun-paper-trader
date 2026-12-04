@@ -102,6 +102,7 @@ export function assessWalletClusterEvidenceCoverage(input: {
     walletSetMatches;
 
   const holderCensusComplete = input.holderSnapshot?.status === "OBSERVED" &&
+    (input.holderSnapshot.mint === undefined || input.holderSnapshot.mint === input.mint) &&
     input.holderSnapshot.snapshot?.mint === input.mint &&
     input.holderSnapshot.snapshot.status === "PASS_COMPLETE" &&
     input.holderSnapshot.snapshot.dataComplete === true &&
