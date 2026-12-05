@@ -120,6 +120,7 @@ export function assessWalletClusterEvidenceCoverage(input: {
   }
   if (!holderCensusComplete) {
     if (!input.holderSnapshot || input.holderSnapshot.status !== "OBSERVED" ||
+        (input.holderSnapshot.mint !== undefined && input.holderSnapshot.mint !== input.mint) ||
         input.holderSnapshot.snapshot?.status !== "PASS_COMPLETE" ||
         input.holderSnapshot.snapshot.dataComplete !== true ||
         input.holderSnapshot.snapshot.coverage !== "FULL_TOKEN_ACCOUNT_CENSUS_STABLE" ||
